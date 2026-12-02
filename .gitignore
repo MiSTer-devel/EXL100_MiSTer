@@ -31,3 +31,16 @@ PLLJ_PLLSPE_INFO.txt
 .vs/
 .vscode/
 sim/build/
+
+# rtl/exl100: system ROMs are not distributed (see README)
+rtl/exl100/roms/*.ROM
+rtl/exl100/roms/*.hex
+rtl/exl100/sd/EXL100.ROM
+SD/boot.rom
+# simulation outputs
+rtl/exl100/test/obj_*/
+rtl/exl100/test/build/
+rtl/exl100/test/__pycache__/
+rtl/exl100/test/*.raw
+rtl/test/tb_tape_hint
+rtl/exl100/test/vsp_datos_melodia.hex

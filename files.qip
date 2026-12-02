@@ -1,7 +1,7 @@
 # Exelvision EXL 100 / Exeltel para MiSTer
 #
-# rtl/exl100: el core de MiST/SiDi/Poseidon/Calypso (submodulo shaeon/exl100,
-# sin cambios). De el se usa rtl/ salvo exl100_top.sv (el top de MiST: aqui lo
+# rtl/exl100: el core de MiST/SiDi/Poseidon/Calypso (de shaeon/exl100, copiado
+# aqui sin las ROMs). De el se usa rtl/ salvo exl100_top.sv (el top de MiST: aqui lo
 # sustituye EXL100.sv) y exl_mem/exl_sdram (aqui todo va en block RAM, como en
 # la Poseidon). Su common/mist-modules no, porque el marco es sys/.
 
