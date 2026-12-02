@@ -288,8 +288,9 @@ always @(posedge clk) if (k7_seg) nseg <= nseg + 1;
 // +VDPT=n: escrituras del 7020 en el VDP (012D/012E) y lecturas (0125/0128) durante 600000 ciclos desde n
 longint vdpt; initial if (!$value$plusargs("VDPT=%d", vdpt)) vdpt = 64'h0FFFFFFF_FFFFFFFF;
 always @(posedge clk) if (cen && ncen >= vdpt && ncen < vdpt + 600000 && (maquina.wr20 || maquina.rd20) &&
-    (maquina.a20 == 16'h012D || maquina.a20 == 16'h012E || maquina.a20 == 16'h0125 || maquina.a20 == 16'h0128))
-    $display("%0d VDP %s %04X %02X PC=%04X pos=%0d", ncen, maquina.wr20 ? "wr" : "rd", maquina.a20, maquina.wr20 ? maquina.do20 : maquina.vdp.rd_data, pc20, maquina.k7.p);
+    (maquina.a20 == 16'h012D || maquina.a20 == 16'h012E || maquina.a20 == 16'h0125 || maquina.a20 == 16'h0128 || maquina.a20 == 16'h0124))
+    $display("%0d VDP %s %04X %02X PC=%04X pos=%0d a=%04X xy=%04X p=%04X rc=%04X ld=%b%b", ncen, maquina.wr20 ? "wr" : "rd", maquina.a20, maquina.wr20 ? maquina.do20 : maquina.vdp.rd_data, pc20, maquina.k7.p,
+             maquina.vdp.a_addr, maquina.vdp.acmpxy, maquina.vdp.acmp, maquina.vdp.rowcol, maquina.vdp.xy_load, maquina.vdp.p_load);
 // +VRAMW=dir: cada escritura del VDP en dir..dir+15 (puerto de la CPU)
 longint vramw; initial if (!$value$plusargs("VRAMW=%h", vramw)) vramw = -1;
 always @(posedge clk) if (vramw >= 0 && maquina.vdp.a_we && maquina.vdp.a_addr >= vramw && maquina.vdp.a_addr < vramw + 16)
@@ -558,6 +559,16 @@ always @(posedge clk) if (ncen >= nmax_i && !fin_o) begin
     fv = $fopen($sformatf("%s/vram.bin", dir_sal), "wb");
     for (k = 0; k < 32768; k = k + 1) $fwrite(fv, "%c", maquina.vdp.vram[k]);
     $fclose(fv);
+    // SRAM C000-C7FF, RAM interna del 7020 y ultimos 128 PCs (para cuelgues)
+    fv = $fopen($sformatf("%s/sram.bin", dir_sal), "wb");
+    for (k = 0; k < 2048; k = k + 1) $fwrite(fv, "%c", maquina.sram[k]);
+    $fclose(fv);
+    fv = $fopen($sformatf("%s/ram20.bin", dir_sal), "wb");
+    for (k = 0; k < 256; k = k + 1) $fwrite(fv, "%c", maquina.cpu.ram[k]);
+    $fclose(fv);
+    $write("ultimos PCs: ");
+    for (k = 0; k < 128; k = k + 1) $write("%04X/%02X ", hist[(hi + k) % 128], hist_a[(hi + k) % 128]);
+    $display("");
     fin_o <= 1;
 end
 endmodule

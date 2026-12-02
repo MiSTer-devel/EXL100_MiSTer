@@ -121,6 +121,10 @@ Cambios en la máquina para esta versión:
   rutina de cinta de la ROM), arranque y parada automáticos, detección de
   `SAVE`, tiempo de cinta.
 - **Cartuchos**: imágenes TOSEC/MAME de 8K/16K/32K colocadas como en MAME.
+- **TMS3556**: leer la VRAM por 0124 avanza el puntero, y 0128 solo marca la
+  siguiente lectura como la primera, como en MAME. Los programas que leen la
+  memoria de pantalla en bucle (Musical A, de Les Editions Parallèles) se
+  colgaban.
 
 ## Compilar
 

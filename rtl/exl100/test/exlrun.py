@@ -114,6 +114,7 @@ def run(args):
         plus.append("+PS2=%s" % args.ps2)
         total += len(args.ps2) // 3 * (args.ps2hold + args.ps2gap + 3) / 1000 * HZ
         plus += ["+PS2HOLD=%d" % args.ps2hold, "+PS2GAP=%d" % args.ps2gap]
+    plus += args.plus or []
     n = int(total)
     plus += ["+N=%d" % n, "+CUADRO=%d" % (n - 200000), "+EVERY=%d" % int(args.every * HZ)]
     t0 = time.time()
@@ -146,6 +147,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=20, help="machine seconds to run after the last action")
     ap.add_argument("--every", type=float, default=5, help="frame every N machine seconds")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--plus", action="append", help="extra +ARG=VAL passed to the sim (repeatable)")
     a = ap.parse_args()
     a.type = a.type.encode().decode("unicode_escape") if a.type else a.type
     a.type2 = a.type2.encode().decode("unicode_escape") if a.type2 is not None else None

@@ -116,6 +116,9 @@ Changes to the machine for this release:
 - **Tapes**: 5x turbo (CPU, tape and infrared timing together, only inside
   the ROM tape routine), automatic start/stop, `SAVE` detection, tape time.
 - **Cartridges**: TOSEC/MAME 8K/16K/32K images mapped like MAME.
+- **TMS3556**: reading VRAM through 0124 advances the pointer, and 0128 only
+  marks the next read as the first one, as in MAME. Programs that read the
+  screen memory back in a loop (Musical A, from Les Editions Parallèles) hung.
 
 ## Building
 
