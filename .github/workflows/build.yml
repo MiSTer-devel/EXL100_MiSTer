@@ -40,11 +40,8 @@ jobs:
           sudo docker image prune --all --force
           df -h /
 
-      # el core es un submodulo (rtl/exl100)
-      - name: Descargar el repositorio con los submodulos
+      - name: Descargar el repositorio
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Descargar Quartus 17.0
         run: docker pull raetro/quartus:17.0

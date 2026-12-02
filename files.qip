@@ -23,4 +23,6 @@ set_global_assignment -name VERILOG_FILE       rtl/exl100/rtl/exl_modem.v
 
 set_global_assignment -name QIP_FILE           rtl/pll.qip
 set_global_assignment -name SDC_FILE           EXL100.sdc
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/exl_tape_hint.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/exl_tape_overlay.sv
 set_global_assignment -name SYSTEMVERILOG_FILE EXL100.sv

@@ -31,7 +31,8 @@ module exl_ps2 #(
     input  wire [7:0] key_code,
     input  wire       key_pressed,
     input  wire       key_extended,
-    input  wire       espanol,       // 1: mapa por caracter (teclado espanol de PC)
+    input  wire       espanol,       // 1: mapa por caracter (teclado de PC espanol, o de EE. UU. si us=1)
+    input  wire       us,            // con espanol=1: tabla de caracteres de un teclado de PC de EE. UU.
     input  wire       amper,         // 1: Exeltel/Amper (n~, N~, !~, ?~ y vocales con tilde)
     output reg  [5:0] canal
 );
@@ -43,6 +44,7 @@ function [5:0] mapa; input [7:0] c; input ext;
         8'h72: mapa = 6'd3;   // abajo
         8'h6B: mapa = 6'd4;   // izquierda
         8'h6C: mapa = 6'd17;  // inicio -> HOME
+        8'h71: mapa = 6'd25;  // supr -> borrar (borra el caracter bajo el cursor)
         8'h11: mapa = 6'd54;  // alt derecho
         8'h14: mapa = 6'd8;   // ctrl derecho -> CTL
         8'h5A: mapa = 6'd59;  // intro del teclado numerico
@@ -68,7 +70,7 @@ function [5:0] mapa; input [7:0] c; input ext;
         8'h3E: mapa = 6'd22;  // 8
         8'h45: mapa = 6'd23;  // 0
         8'h1C: mapa = 6'd24;  // A
-        8'h66: mapa = 6'd25;  // retroceso
+        8'h66: mapa = 6'd4;   // retroceso -> izquierda y luego borrar (ver bs_pend)
         8'h21: mapa = 6'd26;  // C
         8'h49: mapa = 6'd27;  // .
         8'h1E: mapa = 6'd28;  // 2
@@ -167,6 +169,44 @@ function [7:0] caracter; input [7:0] c; input ext, sh, gr;
     endcase
 endfunction
 
+// caracter de una tecla del PC de EE. UU. (sin teclas muertas ni AltGr)
+function [7:0] caracter_us; input [7:0] c; input ext, sh;
+    caracter_us = 8'h00;
+    if (ext) case (c)
+        8'h4A: caracter_us = 8'h2F;                      // / del teclado numerico
+        default: ;
+    endcase else case (c)
+        8'h16: caracter_us = sh ? 8'h21 : 8'h31;         // 1 !
+        8'h1E: caracter_us = sh ? 8'h40 : 8'h32;         // 2 @
+        8'h26: caracter_us = sh ? 8'h23 : 8'h33;         // 3 #
+        8'h25: caracter_us = sh ? 8'h24 : 8'h34;         // 4 $
+        8'h2E: caracter_us = sh ? 8'h25 : 8'h35;         // 5 %
+        8'h36: caracter_us = sh ? 8'h5E : 8'h36;         // 6 ^
+        8'h3D: caracter_us = sh ? 8'h26 : 8'h37;         // 7 &
+        8'h3E: caracter_us = sh ? 8'h2A : 8'h38;         // 8 *
+        8'h46: caracter_us = sh ? 8'h28 : 8'h39;         // 9 (
+        8'h45: caracter_us = sh ? 8'h29 : 8'h30;         // 0 )
+        8'h4E: caracter_us = sh ? 8'h5F : 8'h2D;         // - _
+        8'h55: caracter_us = sh ? 8'h2B : 8'h3D;         // = +
+        8'h54: caracter_us = sh ? 8'h00 : 8'h5B;         // [
+        8'h5B: caracter_us = sh ? 8'h00 : 8'h5D;         // ]
+        8'h5D: caracter_us = sh ? 8'h00 : 8'h5C;         // backslash
+        8'h61: caracter_us = sh ? 8'h00 : 8'h5C;         // backslash (tecla ISO)
+        8'h4C: caracter_us = sh ? 8'h3A : 8'h3B;         // ; :
+        8'h52: caracter_us = sh ? 8'h22 : 8'h27;         // ' "
+        8'h0E: caracter_us = sh ? 8'h7E : 8'h00;         // ~
+        8'h41: caracter_us = sh ? 8'h3C : 8'h2C;         // , <
+        8'h49: caracter_us = sh ? 8'h3E : 8'h2E;         // . >
+        8'h4A: caracter_us = sh ? 8'h3F : 8'h2F;         // / ?
+        // teclado numerico
+        8'h70: caracter_us = 8'h30; 8'h69: caracter_us = 8'h31; 8'h72: caracter_us = 8'h32; 8'h7A: caracter_us = 8'h33;
+        8'h6B: caracter_us = 8'h34; 8'h73: caracter_us = 8'h35; 8'h74: caracter_us = 8'h36; 8'h6C: caracter_us = 8'h37;
+        8'h75: caracter_us = 8'h38; 8'h7D: caracter_us = 8'h39; 8'h71: caracter_us = 8'h2E;
+        8'h79: caracter_us = 8'h2B; 8'h7B: caracter_us = 8'h2D; 8'h7C: caracter_us = 8'h2A;
+        default: ;
+    endcase
+endfunction
+
 // canal y tabla del EXL para un caracter: {valido, ctl, min, canal[5:0]}
 function [8:0] exl; input [7:0] ch; input am;
     case (ch)
@@ -203,12 +243,26 @@ function [8:0] exl; input [7:0] ch; input am;
 endfunction
 
 localparam [31:0] T_MOD = CLK_HZ / 10;      // 100 ms para el modificador
+localparam [31:0] T_MIN = CLK_HZ / 33;      // 30 ms minimos con la tecla puesta
+localparam [31:0] T_HUECO = CLK_HZ / 11;    // 90 ms sin tecla: el emisor manda el 62 y
+                                            // espera 60 ms antes de leer otra (exl_ir_tx)
 
-reg [5:0]  tecla;        // tecla pulsada ahora (63 = ninguna)
+// Cola de pulsaciones: cada una ({prefijo, tecla}) sale entera aunque la tecla
+// del PC se suelte antes (escritura rapida o pegada desde el OSD): prefijo
+// T_MOD, tecla T_MIN o mientras siga pulsada, y T_HUECO sin tecla.
+reg [5:0]  tecla;        // tecla del PC pulsada ahora, ya traducida (63 = ninguna)
+reg [8:0]  tecla_fis;    // su codigo PS/2 {extendido, codigo}: se suelta por la tecla fisica,
+                         // no por su traduccion (que cambia si SHIFT se suelta antes)
+reg        bs_pend;      // retroceso: tras la izquierda, a la cola el borrar (canal 25)
 reg        shift, ctl, alt, altgr, lock_on;
 reg [7:0]  muerta;       // tecla muerta pendiente (acento)
-reg [5:0]  pendiente;    // tecla que sigue al modificador
 reg [31:0] t;
+reg [11:0] cola [0:7];
+reg [2:0]  c_ent, c_sal;
+reg [3:0]  c_n;
+reg [1:0]  fase;         // 0 libre, 1 prefijo, 2 tecla, 3 hueco
+reg [5:0]  actual;       // tecla que se esta enviando
+localparam [1:0] F_LIBRE = 2'd0, F_PRE = 2'd1, F_TECLA = 2'd2, F_HUECO = 2'd3;
 wire [5:0] c = mapa(key_code, key_extended);
 wire es_mod = (c == 6'd32) || (c == 6'd8) || (c == 6'd15) || (c == 6'd54);
 wire es_letra = (c == 6'd0) || (c == 6'd5) || (c == 6'd10) || (c == 6'd13) || (c == 6'd18) || (c == 6'd24) ||
@@ -222,7 +276,7 @@ wire es_shift = !key_extended && (key_code == 8'h12 || key_code == 8'h59);
 wire es_ctrl  = key_code == 8'h14;
 wire es_lock  = !key_extended && key_code == 8'h58;
 // caracter de la tecla, con las teclas muertas resueltas sobre las vocales
-wire [7:0] car0 = caracter(key_code, key_extended, shift, altgr);
+wire [7:0] car0 = us ? caracter_us(key_code, key_extended, shift) : caracter(key_code, key_extended, shift, altgr);
 wire [7:0] car  = (muerta == M_AGUDO && c == 6'd24) ? C_A_AG :
                   (muerta == M_AGUDO && c == 6'd5)  ? C_E_AG :
                   (muerta == M_AGUDO && c == 6'd57) ? C_I_AG :
@@ -247,9 +301,19 @@ always @(*) begin
     end
 end
 
+wire       pulsa = key_strobe && key_pressed && !(espanol && (car0 == M_AGUDO || car0 == M_DIER)) &&
+                   !(espanol && (es_shift || es_ctrl || es_alt_iz || es_altgr)) && (sig != 6'd63);
+wire       es_bs = !key_extended && key_code == 8'h66;
+wire [5:0] pre_ef = ((es_mod && !espanol) || es_bs) ? 6'd63 : pre;   // un modificador solo (mapa original) va sin prefijo
+// entrada a la cola: la pulsacion, o el borrar que sigue a un retroceso
+wire        mete = pulsa || bs_pend;
+wire [11:0] ent  = bs_pend ? {6'd63, 6'd25} : {pre_ef, sig};
+wire [11:0] sal = cola[c_sal];
+
 always @(posedge clk) begin
     if (!reset_n) begin
-        tecla <= 6'd63; canal <= 6'd63; pendiente <= 6'd63; t <= 32'd0;
+        tecla <= 6'd63; tecla_fis <= 9'h1FF; bs_pend <= 1'b0; canal <= 6'd63; t <= 32'd0; fase <= F_LIBRE; actual <= 6'd63;
+        c_ent <= 3'd0; c_sal <= 3'd0; c_n <= 4'd0;
         shift <= 1'b0; ctl <= 1'b0; alt <= 1'b0; altgr <= 1'b0; lock_on <= 1'b0; muerta <= 8'h00;
     end else begin
         if (key_strobe) begin
@@ -263,32 +327,38 @@ always @(posedge clk) begin
                 if (c == 6'd8)  ctl   <= key_pressed;
                 if (c == 6'd15 || c == 6'd54) alt <= key_pressed;
             end
-            if (key_pressed && espanol && (car0 == M_AGUDO || car0 == M_DIER)) begin
+            if (key_pressed && espanol && (car0 == M_AGUDO || car0 == M_DIER))
                 muerta <= car0;                                   // tecla muerta: espera la vocal
-            end else if (key_pressed && espanol && (es_shift || es_ctrl || es_alt_iz || es_altgr)) begin
-                // en el mapa espanol los modificadores no se envian solos
-            end else if (key_pressed && (sig != 6'd63) && !(es_mod && !espanol && 1'b0)) begin
-                if (espanol) muerta <= 8'h00;
-                if (es_lock) lock_on <= ~lock_on;
-                if (!(es_mod && !espanol) && pre != 6'd63 && t == 32'd0) begin
-                    // modificador primero, como tecla propia
-                    canal <= pre;
-                    pendiente <= sig;
-                    t <= T_MOD;
-                end else if (t == 32'd0) begin
-                    canal <= sig;
-                end
-                tecla <= sig;
-            end else if (!key_pressed && (sig == tecla || c == tecla)) begin
+            else if (!key_pressed && {key_extended, key_code} == tecla_fis)
                 tecla <= 6'd63;
-                if (t == 32'd0) canal <= 6'd63;
-                pendiente <= 6'd63;
+        end
+        // a la cola (si esta llena, la pulsacion se pierde)
+        bs_pend <= pulsa && es_bs;
+        if (pulsa) begin
+            if (espanol) muerta <= 8'h00;
+            if (es_lock) lock_on <= ~lock_on;
+            tecla <= sig; tecla_fis <= {key_extended, key_code};
+        end
+        if (mete && c_n != 4'd8) begin cola[c_ent] <= ent; c_ent <= c_ent + 3'd1; end
+        // emisor de la cola
+        if (t != 32'd0) t <= t - 32'd1;
+        case (fase)
+            F_LIBRE: if (c_n != 4'd0) begin
+                actual <= sal[5:0];
+                if (sal[11:6] != 6'd63) begin canal <= sal[11:6]; t <= T_MOD; fase <= F_PRE; end
+                else begin canal <= sal[5:0]; t <= T_MIN; fase <= F_TECLA; end
             end
-        end
-        if (t != 32'd0) begin
-            t <= t - 32'd1;
-            if (t == 32'd1) canal <= (tecla == pendiente) ? pendiente : 6'd63;
-        end
+            F_PRE: if (t == 32'd0) begin canal <= actual; t <= T_MIN; fase <= F_TECLA; end
+            // se sigue enviando mientras la tecla siga pulsada y no haya otra en la cola
+            F_TECLA: if (t == 32'd0 && !(tecla == actual && c_n == 4'd1)) begin
+                canal <= 6'd63; t <= T_HUECO; fase <= F_HUECO;
+            end
+            F_HUECO: if (t == 32'd0) fase <= F_LIBRE;
+        endcase
+        // c_n: entradas sin terminar (la que se envia sale al acabar el hueco)
+        if (mete && c_n != 4'd8 && !(fase == F_HUECO && t == 32'd0)) c_n <= c_n + 4'd1;
+        else if (!(mete && c_n != 4'd8) && fase == F_HUECO && t == 32'd0) begin c_n <= c_n - 4'd1; c_sal <= c_sal + 3'd1; end
+        else if (mete && c_n != 4'd8 && fase == F_HUECO && t == 32'd0) c_sal <= c_sal + 3'd1;
     end
 end
 

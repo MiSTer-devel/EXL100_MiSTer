@@ -20,7 +20,8 @@
 `default_nettype none
 
 module exl_ir_tx #(
-    parameter CLK_HZ = 29000000
+    parameter CLK_HZ = 29000000,
+    parameter TURBO  = 5             // factor con rapido = 1
 ) (
     input  wire       clk,
     input  wire       reset_n,
@@ -28,6 +29,8 @@ module exl_ir_tx #(
     input  wire [15:0] us_gap,      // silencio que completa el medio bit (590 us)
     input  wire        start_uno,   // polaridad del bit de start (patilla FK2 del MC14497)
     input  wire [5:0] canal,          // 63 = sin tecla
+    input  wire       rapido,         // turbo de cinta: los tiempos corren TURBO veces mas deprisa,
+                                      // como el 7041 que los mide con bucles (exl100.v)
     output reg        ir_n
 );
 
@@ -55,7 +58,7 @@ always @(posedge clk) begin
         s <= S_IDLE; t <= 32'd0; ir_n <= 1'b1; tx <= 6'd0; nbit <= 3'd0; soltando <= 1'b0;
     end else begin
         if (t != 32'd0) begin
-            t <= t - 32'd1;
+            t <= (rapido && t > TURBO) ? t - TURBO : (rapido ? 32'd0 : t - 32'd1);
             // tecla soltada durante la espera de repeticion: canal 62 enseguida
             if (s == S_ESPERA && !soltando && !tecla && t > T3MS) t <= T3MS;
         end else case (s)

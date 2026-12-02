@@ -746,6 +746,12 @@ begin
 			then
 				m_new_frame_energy_idx <= 0;
 				m_new_frame_pitch_idx  <= 0;
+				-- EXL 100: the stop flag of the previous utterance must not survive into a new one.
+				-- If it did, SPEN was cleared again before TALK started, DDIS never fell and the full
+				-- FIFO held READY inactive forever (the 7041 hung on the next key click). MAME also
+				-- zeroes the new frame on Speak External.
+				m_new_frame_stop       <= '0';
+				m_new_frame_zero       <= '0';
 				m_new_frame_k_idx      <= (0, 0, 0, 0, 15, 15, 15, 7, 7, 7);
 				tmp_new_frame_k_idx    <= (0, 0, 0, 0, 15, 15, 15, 7, 7, 7);
 

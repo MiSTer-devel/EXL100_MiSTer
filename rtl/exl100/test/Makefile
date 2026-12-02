@@ -37,11 +37,19 @@ sistema_sdram:
 sistema_ext:
 	verilator $(VFLAGS) -DMEMEXT --Mdir obj_ext --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v tb_sistema.cpp
 sistema:
-	verilator $(VFLAGS) --Mdir obj_sis --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v tb_sistema.cpp
+	verilator $(VFLAGS) --Mdir obj_sis --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v $(RTL)/exl_ps2.v tb_sistema.cpp
+
+# el mismo a 29 MHz con el acumulador de fase de la placa (necesario para +TURBO=1)
+sistema29:
+	verilator $(VFLAGS) -DCLK29 -DOVERLAY -I$(CURDIR)/../.. --Mdir obj_sis29 --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v $(RTL)/exl_ps2.v $(CURDIR)/../../exl_tape_hint.sv $(CURDIR)/../../exl_tape_overlay.sv tb_sistema.cpp
 
 
 sistema_voz_bram:
 	verilator $(VFLAGS) -DCONVOZ '-DSISHEX="build/sistema_prueba_voz.hex"' --Mdir obj_vb --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v tms5220_synth.v tb_sistema.cpp
 
 sistema_cartxt:
-	verilator $(VFLAGS) '-DCARTHEX="build/cart_xt.hex"' --Mdir obj_cx --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v tb_sistema.cpp
+	verilator $(VFLAGS) '-DCARTHEX="build/cart_xt.hex"' --Mdir obj_cx --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v $(RTL)/exl_ps2.v tb_sistema.cpp
+
+# 29 MHz + TMS5220 real (ghdl --synth) + teclado PS/2: para el bloqueo del teclado con la voz activa
+sistema29voz:
+	verilator $(VFLAGS) -DCLK29 -DOVERLAY -DCONVOZ -I$(CURDIR)/../.. --Mdir obj_voz29 --cc --exe --build -O2 --top-module tb_sistema tb_sistema.sv $(RTL)/exl100.v $(RTL)/tms7000.v $(RTL)/tms3556.v $(RTL)/exl_ir_tx.v $(RTL)/exl135.v $(RTL)/fdc1772.v $(RTL)/floppy.v $(RTL)/exl_k7.v $(RTL)/exl_memoire_sd.v $(RTL)/exl_raton.v $(RTL)/exl_uart_tx.v $(RTL)/exl_modem.v $(RTL)/exl_vsm.v $(RTL)/exl_ps2.v tms5220_synth.v $(CURDIR)/../../exl_tape_hint.sv $(CURDIR)/../../exl_tape_overlay.sv tb_sistema.cpp

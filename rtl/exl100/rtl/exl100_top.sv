@@ -323,7 +323,7 @@ always @(*) begin
         else if (ioctl_addr < 27'h1800) begin ld_ok = 1'b1; ld_sel = 2'd1; ld_addr = ioctl_addr[14:0] - 15'h0800; end
         else if (ioctl_addr < 27'h9600) begin ld_ok = 1'b1; ld_sel = 2'd2; ld_addr = ioctl_addr[14:0] - 15'h1800; end
         else if (ioctl_addr < 27'hB600) begin ld_ok = 1'b1; ld_sel = 2'd3; ld_addr = ioctl_addr[14:0] - 15'h1600; end  // 9600 -> 0 (mod 8K)
-    end else if (cart_dl && ioctl_addr < 27'h7E00) begin ld_ok = 1'b1; ld_sel = 2'd2; ld_addr = ioctl_addr[14:0]; end
+    end else if (cart_dl && ioctl_addr < 27'h8000) begin ld_ok = 1'b1; ld_sel = 2'd2; ld_addr = ioctl_addr[14:0]; end
     else if (disk_dl && ioctl_addr < 27'h2000) begin ld_ok = 1'b1; ld_sel = 2'd3; ld_addr = ioctl_addr[14:0]; end
 end
 wire ld_wr = ioctl_wr && ld_ok;
@@ -356,7 +356,7 @@ wire [5:0] canal_kb_ps2, canal_joy_a, canal_joy_b;
 exl_ps2 #(.CLK_HZ(29000000)) ps2 (
     .clk(clk_sys), .reset_n(~reset),
     .key_strobe(key_strobe), .key_code(key_code), .key_pressed(key_pressed), .key_extended(key_extended),
-    .espanol(~status[16]), .amper(status[12]), .canal(canal_kb_ps2));
+    .espanol(~status[16]), .us(1'b0), .amper(status[12]), .canal(canal_kb_ps2));
 
 // mando: bits de user_io: 0 derecha, 1 izquierda, 2 abajo, 3 arriba, 4 disparo
 function [5:0] canal_joy; input [7:0] j;
@@ -482,6 +482,7 @@ exl100 #(.CLK_HZ(29000000),
     .sp_data(), .sp_ws_n(), .sp_rs_n(), .voz(voz), .voz_activa(status[10]),
     .k7_wr(k7_dl && ioctl_wr), .k7_addr(ioctl_addr[16:0]), .k7_data(ioctl_dout), .k7_len(k7_len),
     .k7_play(status[14]), .k7_rewind(status[15]), .k7_marcha(k7_marcha), .k7_senal(k7_senal),
+    .k7_turbo(1'b0), .k7_auto(1'b0), .k7_rapido(), .k7_seg(), .k7_pos(),   // MiST: sin turbo ni arranque automatico
     .memo_cpu_wr(memo_cpu_wr), .memo_cpu_addr(memo_cpu_addr),
     .mram2_addr(memo_ram_addr), .mram2_we(memo_ram_wr), .mram2_din(memo_ram_din), .mram2_q(mram2_q),
     .disco_activo(unidad_disco), .img_mounted(img_mounted[1:0]), .img_size(img_size[31:0]), .img_wp(1'b0),

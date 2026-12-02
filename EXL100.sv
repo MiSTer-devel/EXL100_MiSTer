@@ -54,10 +54,11 @@ module emu
 //
 //  Los bits de la maquina (6-19) son los mismos que en las placas MiST.
 //
-//  bits usados: 0, 2-3, 6-25
+//  bits usados: 0, 2-3, 6-15, 17-30 (el 16 de MiST no se usa: teclado en 26-27)
+//  28 Tape speed, 29 Tape overlay, 30 Tape start (~/dev2/tape-standard.md)
 //  0         1         2         3
 //  01234567890123456789012345678901
-//  X XX  XXXXXXXXXXXXXXXXXXXX
+//  X XX  XXXXXXXXXX XXXXXXXXXXXXXX
 //
 
 	`include "build_id.v"
@@ -71,6 +72,8 @@ module emu
 		"F3,K7 ,Load tape;",
 		"T[14],Tape play/pause;",
 		"T[15],Tape stop & rewind;",
+		"O[28],Tape speed,5x,Normal;",
+		"O[30],Tape start,Auto,Manual;",
 		"-;",
 		"O[12],Machine,EXL 100,Exeltel/Amper;",
 		"-;",
@@ -80,8 +83,9 @@ module emu
 		"P1O[22:20],Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
 		"P1O[24:23],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 		"P1-;",
-		"P1O[10],Speech (TMS5220),Off,On;",
-		"P1O[8],Tape sound,On,Off;",
+		"P1O[10],Speech (TMS5220),On,Off;",
+		"P1O[8],Tape sound,Off,On;",
+		"P1O[29],Tape overlay,On,Off;",
 		"P2,Peripherals;",
 		"P2-;",
 		"P2O[7],Disk unit (EXL135),Auto,Off;",
@@ -94,7 +98,7 @@ module emu
 		"P2O[25],Modem carrier,When off-hook,Always;",
 		"P3,Input;",
 		"P3-;",
-		"P3O[16],Keyboard,Spanish,Original;",
+		"P3O[27:26],Keyboard,US (PC),Spanish (PC),Original EXL;",
 		"P3O[6],Joystick,Orange (kbd),White;",
 		"P4,ROMs;",
 		"P4-;",
@@ -103,9 +107,9 @@ module emu
 		"P4F4,ROM,Load Exelmemoire ROM;",
 		"P4F5,ROMBIN,Load Exeltel system ROM;",
 		"-;",
+		"R[0],Reset;",
 		"J1,Fire;",
 		"jn,A;",
-		"R[0],Reset;",
 		"V,v",`BUILD_DATE
 	};
 
@@ -129,10 +133,12 @@ module emu
 	reg [ 1:0] div4 = 2'd0;
 	reg [19:0] acc_cpu = 20'd0;
 	reg        cen_pix = 1'b0, cen_cpu = 1'b0;
+	wire       k7_rapido;                       // turbo de cinta activo (exl100.v)
 	always @(posedge clk_sys) begin
 		div4 <= div4 + 2'd1;
 		cen_pix <= (div4 == 2'd3);
-		{cen_cpu, acc_cpu} <= {1'b0, acc_cpu} + 21'd88880;   // el acarreo es cen_cpu
+		// turbo de cinta (k7_rapido, exl100.v): x5 = 12,288 MHz, sigue sin dos clk seguidos
+		{cen_cpu, acc_cpu} <= {1'b0, acc_cpu} + (k7_rapido ? 21'd444400 : 21'd88880);   // el acarreo es cen_cpu
 	end
 
 //--- hps io --------------------------------------------------------------------------------------
@@ -246,7 +252,7 @@ module emu
 			else if (ioctl_addr < 27'h1800) begin ld_ok = 1'b1; ld_sel = 2'd1; ld_addr = ioctl_addr[14:0] - 15'h0800; end
 			else if (ioctl_addr < 27'h9600) begin ld_ok = 1'b1; ld_sel = 2'd2; ld_addr = ioctl_addr[14:0] - 15'h1800; end
 			else if (ioctl_addr < 27'hB600) begin ld_ok = 1'b1; ld_sel = 2'd3; ld_addr = ioctl_addr[14:0] - 15'h1600; end  // 9600 -> 0 (mod 8K)
-		end else if (cart_dl && ioctl_addr < 27'h7E00) begin ld_ok = 1'b1; ld_sel = 2'd2; ld_addr = ioctl_addr[14:0]; end
+		end else if (cart_dl && ioctl_addr < 27'h8000) begin ld_ok = 1'b1; ld_sel = 2'd2; ld_addr = ioctl_addr[14:0]; end
 		else if (disk_dl && ioctl_addr < 27'h2000) begin ld_ok = 1'b1; ld_sel = 2'd3; ld_addr = ioctl_addr[14:0]; end
 	end
 	wire ld_wr = ioctl_wr && ld_ok;
@@ -293,7 +299,7 @@ module emu
 	(
 		.clk(clk_sys), .reset_n(~reset),
 		.key_strobe(key_strobe), .key_code(ps2_key[7:0]), .key_pressed(ps2_key[9]), .key_extended(ps2_key[8]),
-		.espanol(~status[16]), .amper(status[12]), .canal(canal_kb_ps2)
+		.espanol(status[27:26] != 2'd2), .us(status[27:26] == 2'd0), .amper(status[12]), .canal(canal_kb_ps2)
 	);
 
 	// mando: 0 derecha, 1 izquierda, 2 abajo, 3 arriba, 4 disparo (igual que en user_io)
@@ -382,7 +388,8 @@ module emu
 
 	wire        led_disco;
 	wire signed [13:0] voz;
-	wire        k7_marcha, k7_senal;
+	wire        k7_marcha, k7_senal, k7_seg;
+	wire [16:0] k7_pos;
 	wire        vr, vg, vb, vhs_n, vvs_n, vhb, vvb, cas_out;
 	wire        prn_txd;
 
@@ -403,15 +410,51 @@ module emu
 		.canal_kb(canal_kb), .canal_joy1(canal_j1),
 		.cas_in(1'b0), .cas_out(cas_out),
 		.r(vr), .g(vg), .b(vb), .hsync_n(vhs_n), .vsync_n(vvs_n), .hblank(vhb), .vblank(vvb), .disp_en(),
-		.sp_data(), .sp_ws_n(), .sp_rs_n(), .voz(voz), .voz_activa(status[10]),
+		.sp_data(), .sp_ws_n(), .sp_rs_n(), .voz(voz), .voz_activa(~status[10]),
 		.k7_wr(k7_dl && ioctl_wr), .k7_addr(ioctl_addr[16:0]), .k7_data(ioctl_dout), .k7_len(k7_len),
 		.k7_play(status[14]), .k7_rewind(status[15]), .k7_marcha(k7_marcha), .k7_senal(k7_senal),
+		.k7_turbo(~status[28]), .k7_auto(~status[30]), .k7_rapido(k7_rapido), .k7_seg(k7_seg), .k7_pos(k7_pos),
 		.memo_cpu_wr(memo_cpu_wr), .memo_cpu_addr(memo_cpu_addr),
 		.mram2_addr(memo_ram_addr), .mram2_we(memo_ram_wr), .mram2_din(memo_ram_din), .mram2_q(mram2_q),
 		.disco_activo(unidad_disco), .img_mounted(img_mounted[1:0]), .img_size(img_size[31:0]), .img_wp(img_readonly),
 		.sd_lba(fdc_sd_lba), .sd_rd(fdc_sd_rd), .sd_wr(fdc_sd_wr), .sd_ack(sd_ack_any & ~memo_activo), .sd_buff_addr(sd_buff_addr),
 		.sd_dout(sd_buff_dout), .sd_din(fdc_sd_din), .sd_dout_strobe(sd_buff_wr & ~memo_activo), .led_disco(led_disco),
 		.dbg_pc20(), .dbg_pc41(), .dbg_wx_wr()
+	);
+
+//--- tape status bar and hint (~/dev2/tape-standard.md) -------------------------------------------
+
+	wire         hint_show, total_ok;
+	wire   [4:0] hint_len;
+	wire [175:0] hint_text;
+	wire  [15:0] total_sec;
+	wire         k7_cargada = k7_len != 18'd0;
+
+	exl_tape_hint tape_hint
+	(
+		.clk(clk_sys), .dl_wr(k7_dl && ioctl_wr), .dl_addr(ioctl_addr[16:0]), .dl_data(ioctl_dout),
+		.loaded(k7_cargada), .playing(k7_marcha), .rewind(status[15]), .position(k7_pos), .ps2_key(ps2_key),
+		.show(hint_show), .len(hint_len), .text(hint_text), .total_sec(total_sec), .total_ok(total_ok)
+	);
+
+	wire [223:0] tape_word;
+	wire         tape_req, tape_ack;
+	exl_tape_status tape_status
+	(
+		.clk(clk_sys), .rewind(status[15] | (k7_dl & ioctl_wr & (ioctl_addr == 27'd0))),
+		.loaded(k7_cargada), .playing(k7_marcha), .fast(k7_rapido),
+		.sec_tick(k7_seg), .total_sec(total_sec), .total_ok(total_ok),
+		.position({8'd0, k7_pos}), .data_start(25'd0), .data_end({7'd0, k7_len}),
+		.hint_show(hint_show), .hint_len(hint_len), .hint_text(hint_text),
+		.status(tape_word), .req(tape_req), .ack(tape_ack)
+	);
+
+	wire [23:0] rgb_ov;
+	exl_tape_overlay #(.FACTOR(4'd5)) tape_overlay
+	(
+		.clk(clk_sys), .ce_pix(cen_pix), .hblank(vhb), .vblank(vvb), .enable(~status[29]),
+		.status(tape_word), .req(tape_req), .ack(tape_ack),
+		.rgb_in({{8{vr}}, {8{vg}}, {8{vb}}}), .rgb_out(rgb_ov)
 	);
 
 //--- video ---------------------------------------------------------------------------------------
@@ -452,9 +495,9 @@ module emu
 		.scandoubler(forced_scandoubler || scale != 3'd0),
 		.hq2x       (scale == 3'd1),
 		.gamma_bus  (gamma_bus  ),
-		.R          ({8{vr}}    ),
-		.G          ({8{vg}}    ),
-		.B          ({8{vb}}    ),
+		.R          (rgb_ov[23:16]),
+		.G          (rgb_ov[15:8] ),
+		.B          (rgb_ov[7:0]  ),
 		.HSync      (~vhs_n     ),
 		.VSync      (~vvs_n     ),
 		.HBlank     (vhb        ),
@@ -473,7 +516,7 @@ module emu
 
 	// mezcla con signo: la voz del TMS5220, la salida de cassette (B3 del 7020, que la ROM usa
 	// tambien para la musica) y, mas baja, la cinta virtual
-	wire tape_sound = ~status[8];
+	wire tape_sound = status[8];
 	wire signed [15:0] audio_mix = {voz[13], voz, 1'b0}
 	                             + (cas_out ? 16'sd6144 : -16'sd6144)
 	                             + ((tape_sound && k7_marcha) ? (k7_senal ? 16'sd1536 : -16'sd1536) : 16'sd0);

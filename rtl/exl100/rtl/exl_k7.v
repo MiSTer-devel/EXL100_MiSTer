@@ -12,7 +12,11 @@
 // flancos (la cinta real tiene un hueco al acabar cada bloque).
 //
 // Carga: wr/addr/data mientras se descarga; len = tamano del fichero.
-// Control: play (flanco: marcha/pausa), rewind (flanco: al principio y para).
+// Control: play (flanco: marcha/pausa), rewind (flanco: al principio y para),
+// arranca / para (pulsos: marcha o pausa automaticas, ver exl100.v).
+// rapido: la cinta corre TURBO veces mas deprisa (los tiempos bajan TURBO
+// ciclos por clk); exl100.v acelera a la vez la CPU (turbo de carga).
+// seg: un pulso por cada segundo de cinta reproducido (para el indicador).
 //============================================================================
 `default_nettype none
 
@@ -22,7 +26,8 @@ module exl_k7 #(
     parameter US_BIT1  = 203,         // semiperiodo de un 1
     parameter MS_HUECO = 1000,        // pausa entre bloques
     parameter MS_INI   = 500,         // silencio al arrancar
-    parameter MEM_EXT  = 0            // 1: el fichero esta en memoria externa
+    parameter MEM_EXT  = 0,           // 1: el fichero esta en memoria externa
+    parameter TURBO    = 5            // factor con rapido = 1
 ) (
     input  wire        clk,
     input  wire        reset_n,
@@ -34,6 +39,10 @@ module exl_k7 #(
 
     input  wire        play,          // flanco de subida: marcha / pausa
     input  wire        rewind,        // flanco de subida: al principio, parado
+    input  wire        arranca,       // pulso: en marcha (si no lo esta y queda cinta)
+    input  wire        para,          // pulso: pausa
+    input  wire        rapido,        // turbo
+    output reg         seg,           // pulso: un segundo de cinta reproducido
 
     output reg         cas,           // senal hacia A4
     output reg         en_marcha,
@@ -78,25 +87,33 @@ reg [7:0]  sh;
 reg [2:0]  nbit;
 reg [1:0]  nsemi;          // 4 semiperiodos por bit
 reg        play_d, rew_d;
+wire [31:0] paso = rapido ? TURBO : 32'd1;
+wire [31:0] t_sig = (t > paso) ? t - paso : 32'd0;   // t baja paso por clk
+reg  [31:0] t_seg;                                    // segundos de cinta
+wire [31:0] t_seg_sig = t_seg + paso;
 wire [15:0] fin_bl = {cab[6], cab[5]};
 
 always @(posedge clk) begin
     play_d <= play; rew_d <= rewind;
     ext_rd <= 1'b0;
+    seg <= 1'b0;
+    if (en_marcha) begin
+        if (t_seg_sig >= CLK_HZ) begin t_seg <= t_seg_sig - CLK_HZ; seg <= 1'b1; end
+        else t_seg <= t_seg_sig;
+    end
     if (!reset_n || (rewind && !rew_d) || wr) begin
         s <= S_PARADO; p <= 17'd0; en_marcha <= 1'b0; cas <= 1'b0;
-        bst <= B_GUIA; ncab <= 4'd0; resto <= 17'd0; t <= 32'd0;
+        bst <= B_GUIA; ncab <= 4'd0; resto <= 17'd0; t <= 32'd0; t_seg <= 32'd0;
     end else begin
-        if (play && !play_d) begin
-            if (en_marcha) en_marcha <= 1'b0;
-            else if ({1'b0, p} < len) begin
+        if ((play && !play_d && !en_marcha) || (arranca && !en_marcha)) begin
+            if ({1'b0, p} < len) begin
                 en_marcha <= 1'b1;
                 if (s == S_PARADO) begin s <= S_SILENCIO; t <= TINI; end
             end
-        end
+        end else if ((play && !play_d) || para) en_marcha <= 1'b0;
         if (en_marcha) case (s)
             S_PARADO: ;
-            S_SILENCIO: if (t != 0) t <= t - 1; else s <= S_CARGA;
+            S_SILENCIO: if (t != 0) t <= t_sig; else s <= S_CARGA;
             S_CARGA: begin                    // q tarda un ciclo en seguir a p
                 if ({1'b0, p} >= len) begin s <= S_PARADO; en_marcha <= 1'b0; end
                 else if (MEM_EXT != 0) begin ext_rd <= 1'b1; s <= S_MEMW; end
@@ -123,7 +140,7 @@ always @(posedge clk) begin
                 endcase
             end
             S_BIT: begin
-                if (t != 0) t <= t - 1;
+                if (t != 0) t <= t_sig;
                 else begin
                     // el flanco que cierra el ultimo bit del byte lo da S_CARGA2
                     // al empezar el siguiente (si no, saldria un pico doble)

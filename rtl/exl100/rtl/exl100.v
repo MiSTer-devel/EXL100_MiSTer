@@ -72,6 +72,11 @@ module exl100 #(
     input  wire        k7_rewind,
     output wire        k7_marcha,
     output wire        k7_senal,
+    input  wire        k7_turbo,       // OSD: turbo mientras se carga
+    input  wire        k7_auto,        // OSD: la cinta arranca y para sola
+    output wire        k7_rapido,      // turbo activo: cen_cpu y la cinta TURBO veces mas rapidos
+    output wire        k7_seg,         // un segundo de cinta reproducido
+    output wire [16:0] k7_pos,         // byte de la cinta
 
     // Exeltel/Amper: TMS7040 y TMS7042 en lugar de 7020 y 7041, y la ROM de
     // sistema de 64K paginada en 0200-7FFF en lugar del cartucho
@@ -229,9 +234,67 @@ exl_modem #(.CLK_HZ(CLK_HZ)) modem (.clk(clk), .reset(!reset_n), .cen(cen_cpu), 
     .addr(a20), .rd(rd20), .wr(wr20), .din(do20), .q(modem_q), .sel(modem_sel), .irq_n(modem_irq_n), .dcd_n(modem_dcd_n),
     .txd(modem_txd), .rxd(modem_rxd), .portadora(modem_portadora), .descolgado(modem_descolgado));
 
+// Turbo y arranque automatico de la cinta. El EXL 100 no controla el motor del
+// cassette: la cinta "esta cargando" cuando la CPU principal esta en la rutina
+// de lectura de su ROM interna (FCA1-FE9F; LOAD, despues de ESC, se queda ahi
+// buscando la guia). Entre bloques la rutina sale unos 3500 ciclos (pinta
+// "Lect.NOMBRE") y vuelve: en_rutina aguanta RUT_HOLD ciclos fuera.
+//   turbo:   cinta en marcha y en_rutina -> la CPU (cen_cpu, en el top) y la
+//            cinta van TURBO veces mas deprisa, a la vez; la rutina cuenta
+//            los semiperiodos con bucles de la CPU, asi que ve los mismos.
+//            El 7041 (mismo cen_cpu) mide las tramas de infrarrojos con
+//            bucles: los emisores (exl_ir_tx) aceleran tambien, o leeria mal
+//            la tecla ESC que se acaba de soltar y BASIC daria Err 18.
+//   auto:    tras AUTO_ESPERA ciclos en la rutina la cinta arranca; si la
+//            arranco el automatico, para cuando la CPU lleva AUTO_HOLD ciclos
+//            fuera (0,5 s: la carga ha terminado). Play/pausa del OSD igual.
+//   SAVE pasa por la misma rutina (entra en FCA1) pero escribe: conmuta la
+//   salida de cassette (B3) en seguida. Con dos flancos de B3 dentro de la
+//   rutina es una escritura: ni arranque automatico ni turbo (el audio que
+//   sale tiene que ir a su velocidad).
+localparam [15:0] RUT_INI = 16'hFCA1, RUT_FIN = 16'hFEA0;
+localparam [13:0] RUT_HOLD  = 14'd8191;
+localparam [20:0] AUTO_HOLD = 21'd1228800;        // 0,5 s a 2,4576 MHz
+localparam [17:0] AUTO_ESPERA = 18'd122880;       // 50 ms
+wire        pc_en_rutina = (dbg_pc20 >= RUT_INI) && (dbg_pc20 < RUT_FIN);
+reg  [13:0] rut_fuera = 14'd0;
+reg  [20:0] auto_fuera = 21'd0;
+reg         en_rutina = 1'b0, k7_por_auto = 1'b0, rut_ant = 1'b0;
+reg         k7_arranca = 1'b0, k7_para = 1'b0;
+reg  [17:0] rut_dentro = 18'd0;
+reg  [1:0]  b3_flancos = 2'd0;
+reg         b3_ant = 1'b0;
+wire        escribe = b3_flancos == 2'd2;
+always @(posedge clk) begin
+    k7_arranca <= 1'b0; k7_para <= 1'b0;
+    if (!reset_n) begin
+        rut_fuera <= 14'd0; auto_fuera <= 21'd0; en_rutina <= 1'b0; k7_por_auto <= 1'b0; rut_ant <= 1'b0;
+        rut_dentro <= 18'd0; b3_flancos <= 2'd0;
+    end else if (cen_cpu) begin
+        b3_ant <= pb20[3];
+        if (pc_en_rutina) begin rut_fuera <= 14'd0; auto_fuera <= 21'd0; en_rutina <= 1'b1; end
+        else begin
+            if (rut_fuera != RUT_HOLD) rut_fuera <= rut_fuera + 14'd1;
+            else begin en_rutina <= 1'b0; rut_dentro <= 18'd0; b3_flancos <= 2'd0; end
+            if (auto_fuera != AUTO_HOLD) auto_fuera <= auto_fuera + 21'd1;
+        end
+        if (en_rutina && pb20[3] != b3_ant && !escribe) b3_flancos <= b3_flancos + 2'd1;
+        if (en_rutina && rut_dentro != AUTO_ESPERA) rut_dentro <= rut_dentro + 18'd1;
+        rut_ant <= pc_en_rutina;
+        if (k7_auto && rut_dentro == AUTO_ESPERA - 18'd1 && !escribe && !k7_marcha) begin k7_arranca <= 1'b1; k7_por_auto <= 1'b1; end
+        if (k7_por_auto && auto_fuera == AUTO_HOLD - 21'd1) begin k7_para <= 1'b1; k7_por_auto <= 1'b0; end
+    end
+    if (k7_rewind || k7_wr) k7_por_auto <= 1'b0;
+end
+// el turbo solo con la CPU dentro de la rutina: el codigo de BASIC que sigue a la
+// carga (comprobaciones, Err 18) no aguanta ir a x5 ni unos pocos miles de ciclos.
+// Cambiar de velocidad en medio de la rutina es inocuo: CPU y cinta cambian a la vez.
+assign k7_rapido = k7_turbo && k7_marcha && rut_ant && !escribe;
+
 exl_k7 #(.CLK_HZ(CLK_HZ), .MEM_EXT(MEM_EXT)) k7 (.clk(clk), .reset_n(reset_n),
     .wr(k7_wr), .addr(k7_addr), .data(k7_data), .len(k7_len),
-    .play(k7_play), .rewind(k7_rewind), .cas(k7_senal), .en_marcha(k7_marcha), .posicion(),
+    .play(k7_play), .rewind(k7_rewind), .arranca(k7_arranca), .para(k7_para), .rapido(k7_rapido), .seg(k7_seg),
+    .cas(k7_senal), .en_marcha(k7_marcha), .posicion(k7_pos),
     .ext_rd(k7_mem_rd), .ext_addr(k7_mem_addr), .ext_q(k7_mem_q), .ext_ack(k7_mem_ack));
 assign pc41_in   = pb41[5] ? 8'hFF : wx318;
 
@@ -352,9 +415,9 @@ assign pa41_in = {sp_rdy_n_eff, 1'b0, 1'b0, pb20[1], sp_int_n_eff, pb20[0], ~prn
 // Infrarrojos: dos emisores MC14497 virtuales
 //----------------------------------------------------------------------------
 exl_ir_tx #(.CLK_HZ(CLK_HZ)) ir_kb (.clk(clk), .reset_n(reset_n), .us_pulso(16'd540), .us_gap(16'd590), .start_uno(1'b1),
-    .canal(canal_kb), .ir_n(ir_kb_n));
+    .canal(canal_kb), .rapido(k7_rapido), .ir_n(ir_kb_n));
 exl_ir_tx #(.CLK_HZ(CLK_HZ)) ir_j1 (.clk(clk), .reset_n(reset_n), .us_pulso(16'd540), .us_gap(16'd590), .start_uno(1'b1),
-    .canal(canal_joy1), .ir_n(ir_j1_n));
+    .canal(canal_joy1), .rapido(k7_rapido), .ir_n(ir_j1_n));
 
 //----------------------------------------------------------------------------
 // TMS3556 y pegamento del TAL004
@@ -385,7 +448,10 @@ initial if (CART_INIT != "") $readmemh(CART_INIT, cart);
 reg [7:0] sram_q, cart_q;
 wire es_cart = (a20 >= 16'h0200) && (a20 < 16'h8000);
 wire es_sram = (a20[15:11] == 5'b11000);
-// EXL 100: el fichero del cartucho empieza en 0200.
+// EXL 100: los ficheros de cartucho acaban en 7FFF (firma AA en 7FFC y la
+// entrada en 7FFD). Uno de 32256 bytes empieza en 0200; los de 8K, 16K y 32K
+// (TOSEC/MAME) ocupan 6000-, 4000- y 0000-7FFF (la ROM real se repite en los
+// 32K). El tamano sale de la ultima direccion escrita al cargarlo.
 // Exeltel: paginacion de 0200-7FFF (rutina F2F4 de la ROM del 7040, pagina en A):
 //   bit 0 = B2 del 7040 (invertido: pagina 0 -> B2 = 1)
 //   bit 1 = leer 0138 lo pone a 1, escribir 0138 lo pone a 0
@@ -413,7 +479,11 @@ wire [1:0] xt_pag_alta = xt_pag_en ? {xt_pag2, xt_pag1} : 2'b00;
 wire       xt_sis      = (xt_pag_alta == 2'b00) || (xt_pag_alta == 2'b10);    // paginas 0-1 y 4-5
 wire       xt_cart     = (xt_pag_alta == 2'b11) && pb20[2] && xt_cartucho;   // pagina 6
 wire        pagina_sis = pb20[2];
-wire [14:0] cart_addr  = a20[14:0] - 15'h0200;
+reg  [14:0] cart_fin = 15'h7DFF;             // ultima direccion cargada (tamano - 1)
+always @(posedge clk) if (ld_wr && ld_sel == 2'd2) cart_fin <= ld_addr;
+wire [14:0] cart_mask  = (cart_fin == 15'h1FFF) ? 15'h1FFF : (cart_fin == 15'h3FFF) ? 15'h3FFF : 15'h7FFF;
+wire        cart_pot2  = (cart_fin == 15'h1FFF) || (cart_fin == 15'h3FFF) || (cart_fin == 15'h7FFF);
+wire [14:0] cart_addr  = cart_pot2 ? (a20[14:0] & cart_mask) : (a20[14:0] - 15'h0200);
 wire [15:0] sis_addr   = {pagina_sis, a20[14:0]};
 reg  [7:0]  sisrom [0:65535];
 initial if (SIS_INIT != "") $readmemh(SIS_INIT, sisrom);
